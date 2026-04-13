@@ -1,19 +1,34 @@
 import { useState, useEffect } from "react";
 import { getTasks, createTask, updateTask, deleteTask } from "./api";
 import JiraPanel from "./JiraPanel";
+import Login from "./Login";
 import "./App.css";
 
 function App() {
+  const [token, setToken] = useState(localStorage.getItem("token"));
   const [tasks, setTasks] = useState([]);
   const [newTitle, setNewTitle] = useState("");
 
   useEffect(() => {
-    loadTasks();
-  }, []);
+    if (token) loadTasks();
+  }, [token]);
 
   async function loadTasks() {
-    const res = await getTasks();
-    setTasks(res.data);
+    try {
+      const res = await getTasks();
+      setTasks(res.data);
+    } catch {
+      setTasks([]);
+    }
+  }
+
+  function handleLogin() {
+    setToken(localStorage.getItem("token"));
+  }
+
+  function handleLogout() {
+    localStorage.removeItem("token");
+    setToken(null);
   }
 
   async function handleAdd(e) {
@@ -34,9 +49,14 @@ function App() {
     loadTasks();
   }
 
+  if (!token) return <Login onLogin={handleLogin} />;
+
   return (
     <div className="app">
-      <h1>📋 Gestor de Tareas</h1>
+      <div className="app-header">
+        <h1>📋 Gestor de Tareas</h1>
+        <button className="btn-logout" onClick={handleLogout}>Cerrar sesión</button>
+      </div>
 
       <form className="task-form" onSubmit={handleAdd}>
         <input

@@ -4,19 +4,23 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from datetime import datetime
 from typing import Optional
+import os
 
 from database import engine, get_db, Base  # noqa: E402
 from models import Task  # noqa: E402
 from jira_client import search_issues, get_issue
+from auth import verify_password, create_token, get_current_user, ADMIN_USER, ADMIN_HASH
 
 Base.metadata.create_all(bind=engine)
 
 
 app = FastAPI(title="Task Manager API")
 
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:5174").split(",")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:5174"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -46,14 +50,28 @@ class TaskResponse(BaseModel):
         from_attributes = True
 
 
+# --- Auth ---
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    if req.username != ADMIN_USER or not ADMIN_HASH or not verify_password(req.password, ADMIN_HASH):
+        raise HTTPException(status_code=401, detail="Credenciales inválidas")
+    token = create_token(req.username)
+    return {"access_token": token, "token_type": "bearer"}
+
+
 # --- Endpoints ---
 @app.get("/tasks", response_model=list[TaskResponse])
-def list_tasks(db: Session = Depends(get_db)):
+def list_tasks(db: Session = Depends(get_db), _user: str = Depends(get_current_user)):
     return db.query(Task).order_by(Task.created_at.desc()).all()
 
 
 @app.post("/tasks", response_model=TaskResponse, status_code=201)
-def create_task(task: TaskCreate, db: Session = Depends(get_db)):
+def create_task(task: TaskCreate, db: Session = Depends(get_db), _user: str = Depends(get_current_user)):
     db_task = Task(title=task.title, description=task.description)
     db.add(db_task)
     db.commit()
@@ -62,7 +80,7 @@ def create_task(task: TaskCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/tasks/{task_id}", response_model=TaskResponse)
-def get_task(task_id: int, db: Session = Depends(get_db)):
+def get_task(task_id: int, db: Session = Depends(get_db), _user: str = Depends(get_current_user)):
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada")
@@ -70,7 +88,7 @@ def get_task(task_id: int, db: Session = Depends(get_db)):
 
 
 @app.put("/tasks/{task_id}", response_model=TaskResponse)
-def update_task(task_id: int, task_update: TaskUpdate, db: Session = Depends(get_db)):
+def update_task(task_id: int, task_update: TaskUpdate, db: Session = Depends(get_db), _user: str = Depends(get_current_user)):
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada")
@@ -82,7 +100,7 @@ def update_task(task_id: int, task_update: TaskUpdate, db: Session = Depends(get
 
 
 @app.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, db: Session = Depends(get_db)):
+def delete_task(task_id: int, db: Session = Depends(get_db), _user: str = Depends(get_current_user)):
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Tarea no encontrada")
@@ -92,7 +110,7 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 
 # --- Jira Endpoints ---
 @app.get("/jira/issues")
-def jira_list_issues(jql: Optional[str] = None, max_results: int = 20):
+def jira_list_issues(jql: Optional[str] = None, max_results: int = 20, _user: str = Depends(get_current_user)):
     try:
         return search_issues(jql=jql, max_results=max_results)
     except Exception as e:
@@ -100,7 +118,7 @@ def jira_list_issues(jql: Optional[str] = None, max_results: int = 20):
 
 
 @app.get("/jira/issues/{issue_key}")
-def jira_get_issue(issue_key: str):
+def jira_get_issue(issue_key: str, _user: str = Depends(get_current_user)):
     try:
         return get_issue(issue_key)
     except Exception as e:

@@ -134,7 +134,7 @@ function JiraPanel() {
             <ul className="task-list">
               {items.map((issue) => (
                 <li key={issue.key} className="task-item jira-item">
-                  <a className="jira-key" href={`https://capsula.atlassian.net/browse/${issue.key}`} target="_blank" rel="noopener noreferrer">{issue.key}</a>
+                  <a className="jira-key" href={`${import.meta.env.VITE_JIRA_URL || "https://capsula.atlassian.net"}/browse/${issue.key}`} target="_blank" rel="noopener noreferrer">{issue.key}</a>
                   <span className="task-title">{issue.summary}</span>
                   {groupBy !== "epic" && issue.epic && (
                     <span className="jira-epic-tag">{issue.epic}</span>
